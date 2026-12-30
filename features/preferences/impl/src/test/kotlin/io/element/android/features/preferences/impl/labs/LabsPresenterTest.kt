@@ -9,6 +9,7 @@
 package io.element.android.features.preferences.impl.labs
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.preferences.impl.R
 import io.element.android.features.preferences.impl.tasks.ClearCacheUseCase
 import io.element.android.features.preferences.impl.tasks.FakeClearCacheUseCase
 import io.element.android.libraries.featureflag.api.Feature
@@ -59,6 +60,7 @@ class LabsPresenterTest {
             FakeFeature(
                 key = "feature_1",
                 title = "Feature 1",
+                description = "Feature description",
                 isInLabs = true,
             ),
         )
@@ -68,6 +70,7 @@ class LabsPresenterTest {
             skipItems(1)
             val initialItem = awaitItem()
             val feature = initialItem.features.first()
+            assertThat(feature.description).isEqualTo("Feature description")
             assertThat(feature.isEnabled).isFalse()
             // Toggle the feature, should be true now
             initialItem.eventSink(LabsEvent.ToggleFeature(feature))
@@ -79,7 +82,7 @@ class LabsPresenterTest {
     }
 
     @Test
-    fun `present - ToggleFeature with the 'Threads' feature resets the cache`() = runTest {
+    fun `present - threads warn about the cache reset before toggling in either direction`() = runTest {
         val availableFeatures = listOf(
             FakeFeature(
                 key = FeatureFlags.Threads.key,
@@ -89,18 +92,24 @@ class LabsPresenterTest {
         )
 
         val clearCacheUseCase = FakeClearCacheUseCase()
+        val stringProvider = FakeStringProvider(defaultResult = "Cache warning")
         createLabsPresenter(
             getAvailableFeaturesResult = { _, _ -> availableFeatures },
             clearCacheUseCase = clearCacheUseCase,
+            stringProvider = stringProvider,
         ).test {
             skipItems(1)
             val initialItem = awaitItem()
             val feature = initialItem.features.first()
             assertThat(feature.isEnabled).isFalse()
+            assertThat(feature.description).isEqualTo("Cache warning")
+            assertThat(stringProvider.lastResIdParam).isEqualTo(R.string.screen_labs_clear_cache_warning)
             assertThat(initialItem.isApplyingChanges).isFalse()
             // Toggle the feature
             initialItem.eventSink(LabsEvent.ToggleFeature(feature))
-            assertThat(awaitItem().features.first().isEnabled).isTrue()
+            val enabledFeature = awaitItem().features.first()
+            assertThat(enabledFeature.isEnabled).isTrue()
+            assertThat(enabledFeature.description).isEqualTo("Cache warning")
             // The clear cache use case should have been called
             assertThat(awaitItem().isApplyingChanges).isTrue()
             assertThat(clearCacheUseCase.executeHasBeenCalled).isTrue()
@@ -110,9 +119,10 @@ class LabsPresenterTest {
     private fun createLabsPresenter(
         getAvailableFeaturesResult: (Boolean, Boolean) -> List<Feature> = { _, _ -> emptyList() },
         clearCacheUseCase: ClearCacheUseCase = FakeClearCacheUseCase(),
+        stringProvider: FakeStringProvider = FakeStringProvider(),
     ): LabsPresenter {
         return LabsPresenter(
-            stringProvider = FakeStringProvider(),
+            stringProvider = stringProvider,
             featureFlagService = FakeFeatureFlagService(getAvailableFeaturesResult = getAvailableFeaturesResult),
             clearCacheUseCase = clearCacheUseCase,
         )

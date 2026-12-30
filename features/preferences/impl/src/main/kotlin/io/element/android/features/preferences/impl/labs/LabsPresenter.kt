@@ -25,6 +25,7 @@ import io.element.android.features.preferences.impl.model.EnabledFeature
 import io.element.android.features.preferences.impl.tasks.ClearCacheUseCase
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.theme.components.IconSource
+import io.element.android.libraries.featureflag.api.Feature
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.featureflag.ui.model.FeatureUiModel
@@ -32,6 +33,10 @@ import io.element.android.services.toolbox.api.strings.StringProvider
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
+
+// Toggling threads rebuilds the event cache in both directions.
+private val Feature.clearsCache: Boolean
+    get() = key == FeatureFlags.Threads.key
 
 @Inject
 class LabsPresenter(
@@ -63,12 +68,9 @@ class LabsPresenter(
                     val newValue = enabledFeature.isEnabled.not()
                     if (featureFlagService.setFeatureEnabled(feature, newValue)) {
                         enabledFeatures[featureIndex] = enabledFeatures[featureIndex].copy(isEnabled = newValue)
-                        when (feature.key) {
-                            FeatureFlags.Threads.key -> {
-                                // Threads require a cache clear to recreate the event cache
-                                clearCacheUseCase()
-                                isApplyingChanges = true
-                            }
+                        if (feature.clearsCache) {
+                            clearCacheUseCase()
+                            isApplyingChanges = true
                         }
                     }
                 }
@@ -86,22 +88,23 @@ class LabsPresenter(
         enabledFeatures: SnapshotStateList<EnabledFeature>,
     ): ImmutableList<FeatureUiModel> {
         return enabledFeatures.map { enabledFeature ->
-            key(enabledFeature.feature.key) {
-                val title = when (enabledFeature.feature) {
+            val feature = enabledFeature.feature
+            key(feature.key) {
+                val title = when (feature) {
                     FeatureFlags.Threads -> stringProvider.getString(R.string.screen_labs_enable_threads)
                     FeatureFlags.SendGalleryMessages -> stringProvider.getString(R.string.screen_labs_enable_gallery)
                     FeatureFlags.Knock -> stringProvider.getString(R.string.screen_labs_enable_knocking)
                     FeatureFlags.NativeCall -> stringProvider.getString(R.string.screen_labs_enable_native_calls)
-                    else -> enabledFeature.feature.title
+                    else -> feature.title
                 }
-                val description = when (enabledFeature.feature) {
-                    FeatureFlags.Threads -> stringProvider.getString(R.string.screen_labs_enable_threads_description)
-                    FeatureFlags.SendGalleryMessages -> stringProvider.getString(R.string.screen_labs_enable_gallery_description)
-                    FeatureFlags.Knock -> stringProvider.getString(R.string.screen_labs_enable_knocking_description)
-                    FeatureFlags.NativeCall -> stringProvider.getString(R.string.screen_labs_enable_native_calls_description_android)
-                    else -> enabledFeature.feature.description
+                val description = when {
+                    feature.clearsCache -> stringProvider.getString(R.string.screen_labs_clear_cache_warning)
+                    feature == FeatureFlags.SendGalleryMessages -> stringProvider.getString(R.string.screen_labs_enable_gallery_description)
+                    feature == FeatureFlags.Knock -> stringProvider.getString(R.string.screen_labs_enable_knocking_description)
+                    feature == FeatureFlags.NativeCall -> stringProvider.getString(R.string.screen_labs_enable_native_calls_description_android)
+                    else -> feature.description
                 }
-                val icon = when (enabledFeature.feature) {
+                val icon = when (feature) {
                     FeatureFlags.Threads -> CompoundIcons.Threads()
                     FeatureFlags.SendGalleryMessages -> CompoundIcons.Image()
                     FeatureFlags.Knock -> CompoundIcons.AskToJoin()
@@ -110,7 +113,7 @@ class LabsPresenter(
                 }
                 remember(enabledFeature) {
                     FeatureUiModel(
-                        key = enabledFeature.feature.key,
+                        key = feature.key,
                         title = title,
                         description = description,
                         icon = icon?.let(IconSource::Vector),

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_labs_clear_cache_warning">⚠️ Changing this setting clears the local message cache and reloads the app.</string>
+</resources>
